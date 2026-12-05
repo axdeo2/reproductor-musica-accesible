@@ -157,7 +157,7 @@ fun avatarInitial(artists: String): String {
 
 /** Colores de avatar (ARGB); todos permiten texto blanco legible. */
 val AvatarColors: List<Long> = listOf(
-    0xFFC62828, // rojo oscuro
+    0xFF5D4037, // marrón (sin rojo: el rojo es solo de la acción principal)
     0xFFAD1457, // rosa
     0xFF6A1B9A, // morado
     0xFF4527A0, // violeta
