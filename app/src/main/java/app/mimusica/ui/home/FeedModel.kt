@@ -173,8 +173,8 @@ fun avatarColorIndex(artists: String, paletteSize: Int): Int {
     return Math.floorMod(artists.trim().lowercase().hashCode(), paletteSize)
 }
 
-private val ArtistSeparator = Regex(",|&|\\s+y\\s|\\s+x\\s|\\s+feat|\\s+ft\\.|\\s+con\\s", RegexOption.IGNORE_CASE)
-private val Spaces = Regex("\\s+")
+private val ArtistSeparator = Regex("(?U),|&|\\s+y\\s|\\s+x\\s|\\s+feat|\\s+ft\\.|\\s+con\\s", RegexOption.IGNORE_CASE)
+private val Spaces = Regex("(?U)\\s+")
 
 /** "@canal" a partir del primer artista, sin espacios; "" si no hay artista. */
 fun channelHandle(artists: String): String {
