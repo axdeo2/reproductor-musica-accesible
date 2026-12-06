@@ -6,10 +6,14 @@ conservando la apariencia de YouTube que ella ya conoce (familiaridad = menos ap
 
 ## 1. Reglas de oro
 
-1. **Familiar:** misma disposición que YouTube móvil — miniaturas 16:9, reproductor arriba,
-   lista debajo, pantalla completa al girar. Lo que ya sabe hacer debe funcionar igual.
+1. **Familiar:** misma disposición que la página principal de YouTube móvil — barra superior con
+   logo, feed de tarjetas con miniatura 16:9 a todo el ancho (avatar, título, artista debajo),
+   el video se reproduce dentro de su miniatura y un mini reproductor queda abajo cuando la
+   tarjeta que suena no está a la vista. Pantalla completa al girar. Lo que ya sabe hacer debe
+   funcionar igual.
 2. **Pocos elementos:** solo los botones que ella usa (anterior, reproducir/pausa, siguiente,
-   pantalla completa, volver). Nada de menús de tres puntos, compartir, likes, buscador.
+   repetir, pantalla completa, buscar, volver). Nada de menús de tres puntos, compartir, likes,
+   comentarios ni guardar: serían controles que no hacen nada.
 3. **Grande:** todo lo tocable mide **mínimo 64 dp**; el botón principal ▶/⏸ mide **96 dp**.
    (La guía general de Android es 48 dp; aquí se duplica por la motricidad.)
 4. **Separado:** al menos **16 dp** entre botones para que un toque impreciso no active el vecino.
@@ -25,16 +29,24 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 
 | Token | Claro (defecto) | Oscuro | Uso |
 |---|---|---|---|
-| `fondo` | `#FFFFFF` | `#0F0F0F` | Fondo general (igual que YouTube) |
-| `superficie` | `#F2F2F2` | `#272727` | Tarjetas, botones secundarios |
+| `fondo` | `#FFFFFF` | `#0F0F0F` | Fondo general (barra superior, zona del cuidador) |
+| `feed` | `#F2F2F2` | `#0F0F0F` | Fondo de la lista de Inicio, igual que YouTube |
+| `tarjeta` | `#FFFFFF` | `#212121` | Tarjeta de cada video en el feed (esquinas redondeadas) |
+| `superficie` | `#F2F2F2` | `#272727` | Botones secundarios, círculos de íconos |
 | `texto` | `#0F0F0F` | `#FFFFFF` | Texto e íconos sobre el fondo |
-| `gris` | `#606060` | `#AAAAAA` | Duración, información secundaria |
-| `foco` | `#E69500` | `#FFD600` | Borde de 4 dp en la canción que suena |
-| `rojo` | `#FF0033` | `#FF0033` | Botón principal ▶/⏸, progreso, ícono de la app |
+| `gris` | `#606060` | `#AAAAAA` | Duración, "@artista", información secundaria |
+| `foco` | `#E69500` | `#FFD600` | Ícono de ecualizador de las copias de la canción que suena |
+| `verde` | `#117A30` | `#4CC76A` | Insignia "En el celular" |
+| `rojo` | `#FF0033` | `#FF0033` | Botón principal ▶/⏸, progreso, ícono de "Sonando", ícono de la app |
 
-- El **video que está sonando** se marca siempre con borde amarillo grueso + ícono de ecualizador
-  animado, en Inicio y en "A continuación". Así sabe dónde está su canción.
-- El **rojo** se reserva para la acción principal; no se usa para nada más (no confundir).
+- La **canción que suena** se reconoce por su **video reproduciéndose dentro de la miniatura**
+  (la tarjeta se ve en movimiento y con la insignia "Sonando"). No lleva borde amarillo.
+- Las **otras copias** de esa misma canción en el feed llevan el **ícono de ecualizador**
+  animado (color `foco`). Así sabe dónde está su canción sin marcos de color.
+- El **rojo** se reserva para la acción principal, la barra de progreso y el ícono de "Sonando";
+  no se usa para nada más (no confundir).
+- `verde` sobre `tarjeta`: 5,4:1 (claro) y 7,4:1 (oscuro). El texto "Sonando" va en color `texto`
+  con el ícono rojo, porque el rojo sobre blanco (4,0:1) no llega a AA en texto pequeño.
 - Contrastes verificados para cumplir WCAG AA como mínimo, AAA donde sea posible.
 
 ## 3. Íconos
@@ -43,17 +55,33 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 - Íconos **blancos dentro de un círculo** de `superficie` (secundarios) o `rojo` (principal),
   para que el área tocable sea visible, no solo el dibujo.
 - Tamaño del dibujo ≥ 40 dp dentro de botones de 64–96 dp.
-- Conjunto mínimo: ⏮ anterior · ▶/⏸ · ⏭ siguiente · ⛶ pantalla completa · ⌄ volver.
+- Conjunto mínimo: ⏮ anterior · ▶/⏸ · ⏭ siguiente · repetir · ⛶ pantalla completa · lupa (buscar) ·
+  ⌄ volver · flecha atrás (cerrar el buscador) · ecualizador animado (copias de la canción que suena).
 - Cada botón tiene `contentDescription` (por si en algún momento se usa TalkBack o lo usa otra
   persona), aunque la usuaria no lo necesite.
 
 ## 4. Miniaturas
 
-- Ocupan **todo el ancho** (lista) o media pantalla (cuadrícula de 2), relación 16:9.
+- En Inicio, cada video es una **tarjeta a todo el ancho** con la miniatura en **16:9**. No hay
+  encabezados de sección: solo el feed.
+- Debajo de la miniatura, en la tarjeta: **avatar circular** con la inicial del artista (color
+  estable por artista, siempre el mismo), **título en 2 líneas**, **"@artista"** y una **insignia de
+  origen**: "En el celular" (verde), "Para ti" o "En YouTube" (resultados de búsqueda). La canción
+  que suena lleva la insignia **"Sonando"** (ícono rojo).
 - El **título es opcional** (se puede ocultar desde la zona del cuidador); la miniatura es lo
   que ella reconoce.
-- Duración en la esquina inferior derecha (como YouTube), solo como referencia visual.
-- Al presionar: la tarjeta se encoge un poco (escala 0,95) + vibración.
+- Duración en la esquina inferior derecha de la miniatura (como YouTube), solo como referencia visual.
+- Al tocar la miniatura, el video **se reproduce dentro de ella** (reproducción en línea) + vibración.
+  La miniatura no cambia de pantalla: la niña sigue viendo la lista.
+- **Controles sobre el video:** el primer toque solo los muestra. Aparecen anterior, ▶/⏸ rojo de
+  **96 dp**, siguiente, repetir (abajo a la izquierda) y pantalla completa (abajo a la derecha).
+  Se ocultan solos a los **4 s** si el video suena; en pausa quedan visibles.
+- **Barra de progreso** roja y fina abajo de la miniatura.
+- **Cambio de canción:** al terminar o al pulsar siguiente/anterior, el video pasa a la tarjeta de la
+  nueva canción. Si la niña estaba mirando el video, la lista se desplaza sola para dejarla a la vista.
+- **Mini reproductor** abajo, como en YouTube, cuando la tarjeta que suena no está en pantalla: video
+  pequeño, título, artista, ▶/⏸ de **64 dp** (rojo) y siguiente de **64 dp**. Tocarlo vuelve a la
+  tarjeta que suena.
 
 ## 5. Protección contra toques accidentales
 
@@ -64,7 +92,7 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 | **Anti-rebote** | Tras un toque, el mismo botón ignora toques durante 600 ms (evita pausar/reanudar repetido) |
 | **Ignorar multitoque** | Si hay 2+ dedos o la palma en pantalla, no se procesa ningún toque |
 | Gestos complejos desactivados | Sin deslizar para cerrar, sin pellizcar. El **doble toque para ±10 s** queda configurable (por defecto **apagado**) |
-| Controles de pantalla completa | Primer toque solo **muestra** los controles; recién el segundo toque actúa |
+| Controles del video | Primer toque sobre el video (en la tarjeta o en pantalla completa) solo **muestra** los controles; recién el segundo toque actúa |
 | Desplazamiento de listas | Desplazamiento normal (ella ya lo domina en YouTube), con "rebote" visible al final |
 
 ## 6. Sonido y volumen
@@ -76,8 +104,8 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 
 ## 7. Zona del cuidador (oculta)
 
-- Acceso: **mantener presionado 5 segundos** el ícono de la app en la esquina superior izquierda
-  de Inicio → aparece un teclado numérico → **PIN de 4 dígitos**.
+- Acceso: **mantener presionado 5 segundos** el logo de la barra superior de Inicio ("Música") →
+  aparece un teclado numérico → **PIN de 4 dígitos**.
 - Un toque corto o un toque largo menor a 5 s **no hace nada visible**, para que la niña no la
   descubra.
 - Si el PIN se olvida: se puede restablecer reinstalando la app (borrando datos).
@@ -103,7 +131,8 @@ Checklist para cada sesión de prueba (fase 7):
 
 - [ ] ¿Reconoce el ícono y abre la app sola?
 - [ ] ¿Encuentra y elige el video que quiere?
-- [ ] ¿Cambia de canción desde "A continuación"?
+- [ ] ¿Cambia de canción desde el feed (tocando otra tarjeta o con siguiente en el video)?
+- [ ] ¿Encuentra un video con la lupa y vuelve a la lista con la flecha atrás?
 - [ ] ¿Gira el celular y vuelve sin perderse?
 - [ ] ¿Hubo toques accidentales? ¿Dónde? (ajustar tamaños/espaciado)
 - [ ] ¿En algún momento pidió ayuda? ¿Por qué?
