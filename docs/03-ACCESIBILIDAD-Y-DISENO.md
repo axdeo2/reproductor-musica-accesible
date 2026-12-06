@@ -6,11 +6,11 @@ conservando la apariencia de YouTube que ella ya conoce (familiaridad = menos ap
 
 ## 1. Reglas de oro
 
-1. **Familiar:** misma disposición que la página principal de YouTube móvil — barra superior con
-   logo, feed de tarjetas con miniatura 16:9 a todo el ancho (avatar, título, artista debajo),
-   el video se reproduce dentro de su miniatura y un mini reproductor queda abajo cuando la
-   tarjeta que suena no está a la vista. Pantalla completa al girar. Lo que ya sabe hacer debe
-   funcionar igual.
+1. **Familiar:** el mismo recorrido que YouTube móvil — barra superior con logo, feed de
+   tarjetas con miniatura 16:9 a todo el ancho (avatar, título, artista debajo); tocar una
+   tarjeta abre la **página del video** (video grande arriba, más música debajo); arrastrar el
+   video hacia abajo lo achica a un **mini reproductor** flotante abajo a la derecha, y tocarlo
+   lo agranda otra vez. Pantalla completa al girar. Lo que ya sabe hacer debe funcionar igual.
 2. **Pocos elementos:** solo los botones que ella usa (anterior, reproducir/pausa, siguiente,
    repetir, pantalla completa, buscar, volver). Nada de menús de tres puntos, compartir, likes,
    comentarios ni guardar: serían controles que no hacen nada.
@@ -39,10 +39,9 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 | `verde` | `#117A30` | `#4CC76A` | Insignia "En el celular" |
 | `rojo` | `#FF0033` | `#FF0033` | Botón principal ▶/⏸, progreso, ícono de "Sonando", ícono de la app |
 
-- La **canción que suena** se reconoce por su **video reproduciéndose dentro de la miniatura**
-  (la tarjeta se ve en movimiento y con la insignia "Sonando"). No lleva borde amarillo.
-- Las **otras copias** de esa misma canción en el feed llevan el **ícono de ecualizador**
-  animado (color `foco`). Así sabe dónde está su canción sin marcos de color.
+- La **canción que suena** se ve en el video grande o en el mini reproductor. En el feed, sus
+  tarjetas llevan el **ícono de ecualizador** (color `foco`) sobre la miniatura y la insignia
+  "Sonando". Así sabe dónde está su canción sin marcos de color.
 - El **rojo** se reserva para la acción principal, la barra de progreso y el ícono de "Sonando";
   no se usa para nada más (no confundir).
 - `verde` sobre `tarjeta`: 5,4:1 (claro) y 7,4:1 (oscuro). El texto "Sonando" va en color `texto`
@@ -56,7 +55,8 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
   para que el área tocable sea visible, no solo el dibujo.
 - Tamaño del dibujo ≥ 40 dp dentro de botones de 64–96 dp.
 - Conjunto mínimo: ⏮ anterior · ▶/⏸ · ⏭ siguiente · repetir · ⛶ pantalla completa · lupa (buscar) ·
-  ⌄ volver · flecha atrás (cerrar el buscador) · ecualizador animado (copias de la canción que suena).
+  ⌄ achicar el video · ✕ cerrar el mini reproductor · flecha atrás (cerrar el buscador) ·
+  ecualizador (tarjetas de la canción que suena).
 - Cada botón tiene `contentDescription` (por si en algún momento se usa TalkBack o lo usa otra
   persona), aunque la usuaria no lo necesite.
 
@@ -71,17 +71,21 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 - El **título es opcional** (se puede ocultar desde la zona del cuidador); la miniatura es lo
   que ella reconoce.
 - Duración en la esquina inferior derecha de la miniatura (como YouTube), solo como referencia visual.
-- Al tocar la miniatura, el video **se reproduce dentro de ella** (reproducción en línea) + vibración.
-  La miniatura no cambia de pantalla: la niña sigue viendo la lista.
-- **Controles sobre el video:** el primer toque solo los muestra. Aparecen anterior, ▶/⏸ rojo de
-  **96 dp**, siguiente, repetir (abajo a la izquierda) y pantalla completa (abajo a la derecha).
-  Se ocultan solos a los **4 s** si el video suena; en pausa quedan visibles.
-- **Barra de progreso** roja y fina abajo de la miniatura.
-- **Cambio de canción:** al terminar o al pulsar siguiente/anterior, el video pasa a la tarjeta de la
-  nueva canción. Si la niña estaba mirando el video, la lista se desplaza sola para dejarla a la vista.
-- **Mini reproductor** abajo, como en YouTube, cuando la tarjeta que suena no está en pantalla: video
-  pequeño, título, artista, ▶/⏸ de **64 dp** (rojo) y siguiente de **64 dp**. Tocarlo vuelve a la
-  tarjeta que suena.
+- Al tocar una tarjeta (+ vibración) se abre la **página del video**, como en YouTube: el video
+  grande arriba a todo el ancho y, debajo, el título, el avatar con "@artista" y **más música**
+  (el mismo feed) para seguir bajando y elegir otra. Tocar la tarjeta de la canción que ya suena
+  solo abre la página, no la reinicia.
+- **Controles sobre el video grande:** el primer toque solo los muestra. Aparecen ⌄ achicar
+  (arriba a la izquierda), anterior, ▶/⏸ rojo de **96 dp**, siguiente, repetir (abajo a la
+  izquierda) y pantalla completa (abajo a la derecha). Se ocultan solos a los **4 s** si el video
+  suena; en pausa quedan visibles.
+- **Barra de progreso** roja y fina abajo del video (grande y mini).
+- **Achicar:** arrastrar el video grande **hacia abajo** lo convierte en el mini reproductor
+  (un movimiento rápido basta; si no, gana la mitad más cercana). También lo achican ⌄ y Atrás.
+- **Mini reproductor** flotante abajo a la derecha (60 % del ancho), con el video, ▶/⏸ rojo de
+  **64 dp** y ✕ cerrar de **64 dp**. Tocar el resto del video, o arrastrarlo hacia arriba, abre de
+  nuevo la página del video. ✕ pausa la música y oculta el mini reproductor hasta que elija otra
+  canción.
 
 ## 5. Protección contra toques accidentales
 
@@ -91,8 +95,8 @@ El cuidador puede activar el modo oscuro en su zona. El área del video siempre 
 | Tolerancia de movimiento | Un toque con pequeño temblor (≤ 24 dp de desplazamiento) sigue contando como toque, no como desplazamiento |
 | **Anti-rebote** | Tras un toque, el mismo botón ignora toques durante 600 ms (evita pausar/reanudar repetido) |
 | **Ignorar multitoque** | Si hay 2+ dedos o la palma en pantalla, no se procesa ningún toque |
-| Gestos complejos desactivados | Sin deslizar para cerrar, sin pellizcar. El **doble toque para ±10 s** queda configurable (por defecto **apagado**) |
-| Controles del video | Primer toque sobre el video (en la tarjeta o en pantalla completa) solo **muestra** los controles; recién el segundo toque actúa |
+| Gestos complejos desactivados | Sin pellizcar ni deslizar para cerrar. Única excepción: **arrastrar el video hacia abajo/arriba** para achicarlo o agrandarlo, porque ella ya lo hace en YouTube; siempre tiene un botón equivalente (⌄ o tocar el mini reproductor). El **doble toque para ±10 s** queda configurable (por defecto **apagado**) |
+| Controles del video | Primer toque sobre el video grande (o en pantalla completa) solo **muestra** los controles; recién el segundo toque actúa |
 | Desplazamiento de listas | Desplazamiento normal (ella ya lo domina en YouTube), con "rebote" visible al final |
 
 ## 6. Sonido y volumen

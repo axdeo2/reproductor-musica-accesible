@@ -261,152 +261,6 @@ class FeedIndexOfKeyTest {
     }
 }
 
-class ResolvePlayingKeyTest {
-
-    private fun feedOf(vararg sections: FeedSection, endless: Boolean = false) = Feed(sections.toList(), endless)
-
-    @Test
-    fun `currentId nulo da null`() {
-        val f = feedOf(section("p", "a"))
-        assertNull(resolvePlayingKey(f, null, "p-a", listOf(0)))
-    }
-
-    @Test
-    fun `conserva previousKey si su item es currentId`() {
-        val f = feedOf(section("p", "a", "b"), section("q", "a"))
-        assertEquals("q-a", resolvePlayingKey(f, "a", "q-a", listOf(0)))
-        assertEquals("p-a", resolvePlayingKey(f, "a", "p-a", listOf(2)))
-    }
-
-    @Test
-    fun `previousKey de otro feed o basura cae a visibles y luego a la primera`() {
-        val f = feedOf(section("p", "a", "b"), section("q", "b"))
-        assertEquals("q-b", resolvePlayingKey(f, "b", "buscar-youtube-b", listOf(2)))
-        assertEquals("p-b", resolvePlayingKey(f, "b", "basura", listOf(0)))
-        assertEquals("p-b", resolvePlayingKey(f, "b", "repetir-abc", emptyList()))
-        assertEquals("p-b", resolvePlayingKey(f, "b", null, emptyList()))
-        assertEquals("p-b", resolvePlayingKey(f, "b", "repetir-5", emptyList())) // sin cola infinita
-    }
-
-    @Test
-    fun `la copia mas cercana prefiere hacia adelante`() {
-        // 0:X 1:Q 2:P 3:S 4:X -> desde P (2) las dos copias estan a distancia 2: gana la de adelante
-        val f = feedOf(section("s1", "X", "Q"), section("s2", "P"), section("s3", "S", "X"))
-        assertEquals("s3-X", resolvePlayingKey(f, "X", "s2-P", emptyList()))
-    }
-
-    @Test
-    fun `si la mas cercana esta atras la elige aunque haya otra mas lejos adelante`() {
-        // 0:X 1:Q 2:P 3:S 4:T 5:X
-        val f = feedOf(section("s1", "X", "Q", "P"), section("s2", "S", "T", "X"))
-        // desde P(2): atras X(0) dist 2, adelante X(5) dist 3
-        assertEquals("s1-X", resolvePlayingKey(f, "X", "s1-P", listOf(5)))
-    }
-
-    @Test
-    fun `ventana de 50 posiciones inclusive`() {
-        val mid = (0 until 49).map { "m$it" }.toTypedArray()
-        // 0:P, 1..49:m, 50:X -> distancia 50: se encuentra por ventana aunque no sea visible
-        val near = feedOf(section("a", "P", *mid), section("b", "X"), section("c", "X"))
-        assertEquals("b-X", resolvePlayingKey(near, "X", "a-P", listOf(51)))
-        // distancia 51: fuera de la ventana, manda la visible
-        val far = feedOf(section("a", "P", *mid, "extra"), section("b", "X"), section("c", "X"))
-        assertEquals("c-X", resolvePlayingKey(far, "X", "a-P", listOf(52)))
-        // y sin visibles, la primera de las secciones
-        assertEquals("b-X", resolvePlayingKey(far, "X", "a-P", emptyList()))
-    }
-
-    @Test
-    fun `visibleIndices con negativos fuera de rango y desordenados no lanza`() {
-        val f = feedOf(section("p", "a", "b", "c"))
-        val visible = listOf(-5, Int.MIN_VALUE, Int.MAX_VALUE, 99, 2, 1, -1, 0)
-        assertEquals("p-c", resolvePlayingKey(f, "c", null, visible))
-        assertEquals("p-a", resolvePlayingKey(f, "a", null, visible))
-        assertEquals("p-b", resolvePlayingKey(f, "b", null, listOf(7, -2, 1)))
-    }
-
-    @Test
-    fun `visibles sirven para elegir entre copias sin previousKey`() {
-        val f = feedOf(section("p", "a", "b"), section("q", "a"))
-        assertEquals("q-a", resolvePlayingKey(f, "a", null, listOf(1, 2)))
-        assertEquals("p-a", resolvePlayingKey(f, "a", null, listOf(0, 2)))
-    }
-
-    @Test
-    fun `previousKey cerca del final de la cola infinita con la ventana saliendo del rango`() {
-        val ids = Array(4) { "s$it" }
-        val f = feedOf(section("p", *ids), endless = true)
-        val last = ENDLESS_COUNT - 1 // 999999 % 4 == 3
-        val prevKey = "repetir-$last"
-        assertEquals(f.size - 1, f.indexOfKey(prevKey))
-        // s2 esta a 1 hacia atras; hacia adelante no hay nada (se sale del rango)
-        val r = resolvePlayingKey(f, "s2", prevKey, emptyList())
-        assertEquals("repetir-${last - 1}", r)
-        // la propia canción: conserva
-        assertEquals(prevKey, resolvePlayingKey(f, "s3", prevKey, emptyList()))
-    }
-
-    @Test
-    fun `previousKey en la cola infinita avanza a la siguiente tarjeta`() {
-        val f = feedOf(section("p", "a", "b", "c"), endless = true)
-        // sonaba repetir-10 (10 % 3 = 1 -> b) y pasa a c: la tarjeta de abajo (repetir-11)
-        assertEquals("repetir-11", resolvePlayingKey(f, "c", "repetir-10", emptyList()))
-        // al anterior (a, 9 % 3 = 0): como hay copia adelante a distancia 2 y atras a 1 gana la mas cercana
-        assertEquals("repetir-9", resolvePlayingKey(f, "a", "repetir-10", emptyList()))
-    }
-
-    @Test
-    fun `currentId que solo existe en la cola infinita`() {
-        // El prefijo "repetir" descarta las tarjetas de la sección, pero las canciones siguen en el pool.
-        val f = feedOf(section("repetir", "a", "b"), endless = true)
-        assertEquals("repetir-2", resolvePlayingKey(f, "a", "repetir-1", emptyList()))
-        // sin previousKey ni visibles no hay tarjeta en secciones: null (solo suena en el mini reproductor)
-        assertNull(resolvePlayingKey(f, "a", null, emptyList()))
-        // con una visible de la cola se usa
-        assertEquals("repetir-4", resolvePlayingKey(f, "a", null, listOf(4)))
-    }
-
-    @Test
-    fun `cancion que no esta en el feed da null`() {
-        val f = feedOf(section("p", "a"), endless = true)
-        assertNull(resolvePlayingKey(f, "zzz", "p-a", listOf(0, 1, 2)))
-        assertNull(resolvePlayingKey(f, "", null, listOf(0)))
-    }
-
-    @Test
-    fun `feed vacio da null`() {
-        val f = feedOf()
-        assertNull(resolvePlayingKey(f, "a", "p-a", listOf(0, -1)))
-        assertNull(resolvePlayingKey(Feed(emptyList(), true), "a", null, emptyList()))
-    }
-
-    @Test
-    fun `el resultado siempre es una clave existente cuyo id es currentId`() {
-        val rnd = java.util.Random(7)
-        val idPool = (0 until 12).map { "i$it" }
-        repeat(300) {
-            val sections = (0 until 1 + rnd.nextInt(3)).map { s ->
-                FeedSection("s$s", FeedSource.PARA_TI, (0 until rnd.nextInt(30)).map { item(idPool[rnd.nextInt(idPool.size)]) })
-            }
-            val feed = Feed(sections, endless = rnd.nextBoolean())
-            if (feed.size == 0) return@repeat
-            val prev = when (rnd.nextInt(4)) {
-                0 -> null
-                1 -> "basura"
-                else -> feed[rnd.nextInt(feed.size)].key
-            }
-            val visible = (0 until rnd.nextInt(5)).map { rnd.nextInt(feed.size + 20) - 10 }
-            val cur = idPool[rnd.nextInt(idPool.size)]
-            val key = resolvePlayingKey(feed, cur, prev, visible)
-            if (key != null) {
-                val idx = feed.indexOfKey(key)
-                assertTrue("clave inexistente $key", idx >= 0)
-                assertEquals(cur, feed[idx].item.id)
-            }
-        }
-    }
-}
-
 class AvatarTest {
 
     @Test
@@ -641,6 +495,38 @@ class ProgressFractionTest {
         assertEquals(1f, progressFraction(Long.MAX_VALUE, 1), 0f)
         assertEquals(0f, progressFraction(-1, 1000), 0f)
         assertEquals(0f, progressFraction(Long.MIN_VALUE, 1000), 0f)
+    }
+}
+
+class SettlesToMiniTest {
+
+    @Test
+    fun `sin lanzamiento gana la mitad mas cercana`() {
+        assertFalse(settlesToMini(0f, 0f))
+        assertFalse(settlesToMini(0.49f, 0f))
+        assertTrue(settlesToMini(0.5f, 0f))
+        assertTrue(settlesToMini(1f, 0f))
+    }
+
+    @Test
+    fun `un lanzamiento rapido manda aunque se haya movido poco`() {
+        assertTrue(settlesToMini(0.05f, FLING_VELOCITY + 1))
+        assertFalse(settlesToMini(0.95f, -FLING_VELOCITY - 1))
+    }
+
+    @Test
+    fun `velocidad justo en el limite no cuenta como lanzamiento`() {
+        assertFalse(settlesToMini(0.2f, FLING_VELOCITY))
+        assertTrue(settlesToMini(0.8f, -FLING_VELOCITY))
+    }
+
+    @Test
+    fun `valores raros no dejan el reproductor a medias`() {
+        // NaN: se queda en la página del video (el estado seguro: todo visible).
+        assertFalse(settlesToMini(Float.NaN, 0f))
+        assertFalse(settlesToMini(0.9f, Float.NaN) && settlesToMini(0.1f, Float.NaN))
+        assertTrue(settlesToMini(0.1f, Float.POSITIVE_INFINITY))
+        assertFalse(settlesToMini(0.9f, Float.NEGATIVE_INFINITY))
     }
 }
 

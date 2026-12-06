@@ -5,15 +5,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,19 +34,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Pause
@@ -61,7 +68,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +89,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -92,6 +99,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -111,22 +120,29 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Tiempo que hay que mantener presionado el logo para abrir la zona del cuidador. */
 private const val CAREGIVER_HOLD_MS = 5_000L
 
-/** Tiempo que los controles del video en la tarjeta quedan visibles mientras suena. */
-private const val INLINE_CONTROLS_VISIBLE_MS = 4_000L
+/** Tiempo que los controles del video grande quedan visibles mientras suena. */
+private const val CONTROLS_VISIBLE_MS = 4_000L
 
 /** Bajo este ancho (teléfono vertical) las tarjetas van de borde a borde, como en YouTube. */
 private val AnchoTarjetasBordeABorde = 680.dp
 
-/** Alto del mini reproductor (y espacio extra al final del feed cuando está visible). */
-private val AltoMiniReproductor = 72.dp
-
 private val FormaTarjeta = RoundedCornerShape(16.dp)
 
+/** Mini reproductor flotante (abajo a la derecha): fracción del ancho de la pantalla y tope. */
+private const val FraccionMini = 0.6f
+private val AnchoMaximoMini = 320.dp
+private val MargenMini = 12.dp
+private val EsquinaMini = 12.dp
+
 /**
- * Pantalla Inicio (modo niña), lo más parecida posible a la página principal de YouTube móvil:
- * un feed de tarjetas (miniatura 16:9, avatar, título, canal, insignia de origen) donde el
- * video se reproduce DENTRO de la miniatura de la tarjeta tocada. Si esa tarjeta sale de la
- * pantalla, un mini reproductor abajo mantiene el video y los controles a mano.
+ * Pantalla Inicio (modo niña), con el mismo recorrido que YouTube en el celular:
+ *  1. Feed de tarjetas (miniatura 16:9, avatar, título, canal, insignia de origen).
+ *  2. Tocar una tarjeta abre la **página del video**: el video grande arriba y, debajo, los
+ *     datos de la canción y más música para seguir bajando y elegir otra.
+ *  3. Arrastrar el video grande **hacia abajo** (o tocar ⌄, o Atrás) lo achica a un **mini
+ *     reproductor** flotante abajo a la derecha, con reproducir/pausa y cerrar (X), y se
+ *     vuelve a ver el feed. Tocar el mini reproductor (o arrastrarlo hacia arriba) lo
+ *     agranda de nuevo.
  *
  * Orígenes (insignia de cada tarjeta):
  *  - "Para ti": recomendaciones de la cuenta (en línea; desaparece si no hay internet).
@@ -169,13 +185,21 @@ fun HomeScreen(
     onToggleRepeat: () -> Unit,
 ) {
     // Estado elevado ANTES de la pantalla completa: así sobrevive a entrar y salir de ella
-    // (la niña vuelve al mismo punto del feed, con la misma tarjeta reproduciendo).
+    // (la niña vuelve al mismo punto del feed y de la página del video).
     val feedGridState = rememberLazyGridState()
     val searchGridState = rememberLazyGridState()
-    var playingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val watchListState = rememberLazyListState()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // Página del video abierta (true) o mini reproductor (false).
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    // La niña cerró el mini reproductor con la X (vuelve al elegir otra canción).
+    var miniClosed by rememberSaveable { mutableStateOf(false) }
+    // 0 = página del video, 1 = mini reproductor. Se anima y se arrastra con el dedo.
+    val sheet = remember { Animatable(if (expanded) 0f else 1f) }
     // Una búsqueda nueva empieza arriba del todo.
     LaunchedEffect(query) { searchGridState.scrollToItem(0) }
+    // Si vuelve a sonar (por ejemplo, desde la notificación), el mini reproductor reaparece.
+    LaunchedEffect(isPlaying) { if (isPlaying) miniClosed = false }
 
     if (fullscreen && current != null) {
         FullscreenPlayer(
@@ -195,12 +219,25 @@ fun HomeScreen(
     }
 
     val scope = rememberCoroutineScope()
+    fun moveSheet(toMini: Boolean) {
+        expanded = !toMini
+        scope.launch {
+            sheet.animateTo(if (toMini) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
     fun closeSearch() {
         searchOpen = false
         onQueryChange("")
     }
-    // En Inicio, Atrás no sale de la app: si hay una búsqueda abierta, la cierra y la borra.
-    BackHandler(enabled = true) { if (searchOpen) closeSearch() }
+
+    val playerShown = current != null && (expanded || !miniClosed)
+    // En Inicio, Atrás no sale de la app: achica la página del video o cierra el buscador.
+    BackHandler(enabled = true) {
+        when {
+            playerShown && expanded -> moveSheet(toMini = true)
+            searchOpen -> closeSearch()
+        }
+    }
 
     val homeFeed = remember(recommended, downloaded) {
         Feed(
@@ -220,128 +257,361 @@ fun HomeScreen(
             endless = false,
         )
     }
+    // Más música debajo del video grande: el mismo feed, sin la canción que suena (como YouTube).
+    val currentId = current?.id
+    val moreMusic = remember(recommended, downloaded, currentId) {
+        Feed(
+            listOf(
+                FeedSection("para-ti", FeedSource.PARA_TI, recommended.filterNot { it.id == currentId }),
+                FeedSection("celular", FeedSource.CELULAR, downloaded.filterNot { it.id == currentId }),
+            ),
+            endless = true,
+        )
+    }
     val searching = searchOpen && query.isNotBlank()
     val feed = if (searching) searchFeed else homeFeed
     val gridState = if (searching) searchGridState else feedGridState
 
-    // ¿La tarjeta que reproduce está a la vista? Si no, el mini reproductor toma el video.
-    val playingCardVisible by remember(gridState) {
-        derivedStateOf {
-            val key = playingKey
-            key != null && gridState.layoutInfo.visibleItemsInfo.any { it.key == key }
-        }
-    }
-    val miniVisible = current != null && !playingCardVisible
-
-    // Seguir la canción: la misma canción puede estar en varias tarjetas, y con el auto-avance
-    // (siguiente / anterior) el video pasa a otra tarjeta. Si la niña estaba mirando el video,
-    // el feed se desplaza para que siga a la vista; si no, el mini reproductor lo muestra.
-    LaunchedEffect(current?.id, feed) {
-        val previousKey = playingKey
-        val visible = gridState.layoutInfo.visibleItemsInfo
-        val newKey = resolvePlayingKey(feed, current?.id, previousKey, visible.map { it.index })
-        val wasWatching = previousKey != null && visible.any { it.key == previousKey }
-        // Se asigna antes de desplazar: si llega otra canción a mitad de la animación, el
-        // efecto se cancela y la clave ya quedó al día.
-        playingKey = newKey
-        if (wasWatching && newKey != null && newKey != previousKey) {
-            val target = feed.indexOfKey(newKey)
-            if (target >= 0) gridState.animateScrollToItem(target)
-        }
+    /** Tocar una tarjeta: suena esa canción (si no sonaba ya) y se abre su página. */
+    fun openVideo(entry: FeedEntry) {
+        if (entry.item.id != current?.id) onPlay(entry.queue, entry.index)
+        miniClosed = false
+        scope.launch { watchListState.scrollToItem(0) }
+        moveSheet(toMini = false)
     }
 
-    Column(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Colores.Feed)
             .safeDrawingPadding()
     ) {
-        TopBar(
-            onOpenCaregiver = onOpenCaregiver,
-            hasInternet = hasInternet,
-            searchOpen = searchOpen,
-            onOpenSearch = { searchOpen = true },
-            onCloseSearch = ::closeSearch,
-            query = query,
-            onQueryChange = onQueryChange,
-        )
+        val layout = PlayerLayout(maxWidth, maxHeight)
 
-        Box(Modifier.weight(1f)) {
-            val nothingToShow = !searching && recommended.isEmpty() && downloaded.isEmpty()
-            val noResults = searching && feed.size == 0 && !searchingOnline
-            when {
-                noResults -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.SearchOff, contentDescription = "Sin resultados", tint = Colores.Gris, modifier = Modifier.size(96.dp))
-                }
-                nothingToShow -> EmptyState()
-                else -> FeedGrid(
-                    feed = feed,
-                    gridState = gridState,
-                    showLoading = searching && searchingOnline,
-                    bottomExtra = if (miniVisible) AltoMiniReproductor + 24.dp else 0.dp,
-                    current = current,
-                    playingKey = playingKey,
-                    videoActive = !miniVisible,
-                    isPlaying = isPlaying,
-                    loadState = loadState,
-                    hasVideo = hasVideo,
-                    player = player,
-                    onSelect = { entry ->
-                        playingKey = entry.key
-                        onPlay(entry.queue, entry.index)
-                    },
-                    onTogglePlay = onTogglePlay,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onFullscreen = { onFullscreenChange(true) },
-                    repeatOne = repeatOne,
-                    onToggleRepeat = onToggleRepeat,
-                )
-            }
+        Column(Modifier.fillMaxSize()) {
+            TopBar(
+                onOpenCaregiver = onOpenCaregiver,
+                hasInternet = hasInternet,
+                searchOpen = searchOpen,
+                onOpenSearch = { searchOpen = true },
+                onCloseSearch = ::closeSearch,
+                query = query,
+                onQueryChange = onQueryChange,
+            )
 
-            MiniPlayerSlot(
-                visible = miniVisible,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                if (current != null) {
-                    MiniPlayer(
-                        item = current,
-                        hasVideo = hasVideo,
-                        isPlaying = isPlaying,
-                        player = player,
-                        onTogglePlay = onTogglePlay,
-                        onNext = onNext,
-                        videoActive = miniVisible,
-                        onOpen = {
-                            scope.launch {
-                                var target = feed.indexOfKey(playingKey)
-                                if (target < 0) {
-                                    val visible = gridState.layoutInfo.visibleItemsInfo.map { it.index }
-                                    val key = resolvePlayingKey(feed, current.id, null, visible)
-                                    if (key != null) {
-                                        playingKey = key
-                                        target = feed.indexOfKey(key)
-                                    }
-                                }
-                                if (target >= 0) gridState.animateScrollToItem(target)
-                            }
-                        },
+            Box(Modifier.weight(1f)) {
+                val nothingToShow = !searching && recommended.isEmpty() && downloaded.isEmpty()
+                val noResults = searching && feed.size == 0 && !searchingOnline
+                when {
+                    noResults -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.SearchOff, contentDescription = "Sin resultados", tint = Colores.Gris, modifier = Modifier.size(96.dp))
+                    }
+                    nothingToShow -> EmptyState()
+                    else -> FeedGrid(
+                        feed = feed,
+                        gridState = gridState,
+                        showLoading = searching && searchingOnline,
+                        // Que el mini reproductor no tape el último resultado de una búsqueda.
+                        bottomExtra = if (playerShown) layout.miniHeight + MargenMini * 2 else 0.dp,
+                        currentId = current?.id,
+                        onSelect = ::openVideo,
                     )
                 }
             }
         }
+
+        if (playerShown && current != null) {
+            PlayerLayer(
+                layout = layout,
+                progress = sheet.value,
+                onDrag = { deltaFraction ->
+                    scope.launch { sheet.snapTo((sheet.value + deltaFraction).coerceIn(0f, 1f)) }
+                },
+                onDragStopped = { velocity -> moveSheet(toMini = settlesToMini(sheet.value, velocity)) },
+                onExpand = { moveSheet(toMini = false) },
+                onMinimize = { moveSheet(toMini = true) },
+                onClose = {
+                    if (isPlaying) onTogglePlay()
+                    miniClosed = true
+                },
+                item = current,
+                isPlaying = isPlaying,
+                loadState = loadState,
+                hasVideo = hasVideo,
+                player = player,
+                onTogglePlay = onTogglePlay,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onFullscreen = { onFullscreenChange(true) },
+                repeatOne = repeatOne,
+                onToggleRepeat = onToggleRepeat,
+                moreMusic = moreMusic,
+                watchListState = watchListState,
+                onSelect = ::openVideo,
+            )
+        }
     }
 }
 
-/** Entrada y salida del mini reproductor (deslizar + desvanecer). */
+/** Medidas del video grande (arriba, a todo el ancho) y del mini reproductor (abajo a la derecha). */
+private class PlayerLayout(val width: Dp, val height: Dp) {
+    val bigHeight: Dp = width * (9f / 16f)
+    val miniWidth: Dp = min(width * FraccionMini, AnchoMaximoMini)
+    val miniHeight: Dp = miniWidth * (9f / 16f)
+    val miniX: Dp = width - miniWidth - MargenMini
+    val miniY: Dp = height - miniHeight - MargenMini
+}
+
+/**
+ * Reproductor que pasa de página del video ([progress] = 0) a mini reproductor ([progress] = 1).
+ * Es UNA sola superficie de video que cambia de tamaño y de lugar: el video no se corta.
+ */
 @Composable
-private fun MiniPlayerSlot(visible: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = modifier,
-    ) { content() }
+private fun PlayerLayer(
+    layout: PlayerLayout,
+    progress: Float,
+    /** Arrastre vertical, en fracción del recorrido (positivo = hacia abajo). */
+    onDrag: (Float) -> Unit,
+    /** Se soltó el dedo, con la velocidad vertical en px/s. */
+    onDragStopped: (Float) -> Unit,
+    onExpand: () -> Unit,
+    onMinimize: () -> Unit,
+    onClose: () -> Unit,
+    item: PlayableItem,
+    isPlaying: Boolean,
+    loadState: LoadState,
+    hasVideo: Boolean,
+    player: Player,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onFullscreen: () -> Unit,
+    repeatOne: Boolean,
+    onToggleRepeat: () -> Unit,
+    moreMusic: Feed,
+    watchListState: LazyListState,
+    onSelect: (FeedEntry) -> Unit,
+) {
+    val p = progress
+    val isMini = p >= 1f
+    val isBig = p <= 0f
+    val travelPx = with(LocalDensity.current) { layout.miniY.toPx() }.coerceAtLeast(1f)
+    val drag by rememberUpdatedState(onDrag)
+    val dragState = rememberDraggableState { delta -> drag(delta / travelPx) }
+
+    // Controles del video grande: el primer toque solo los muestra; se ocultan solos a los
+    // 4 s mientras suena y, en pausa, quedan visibles (el play siempre está al alcance).
+    var controlsVisible by remember { mutableStateOf(false) }
+    var interactions by remember { mutableIntStateOf(0) }
+    LaunchedEffect(controlsVisible, interactions, isPlaying) {
+        if (controlsVisible && isPlaying) {
+            delay(CONTROLS_VISIBLE_MS)
+            controlsVisible = false
+        }
+    }
+    fun act(block: () -> Unit): () -> Unit = {
+        block()
+        interactions += 1
+    }
+    val loading = loadState is LoadState.Searching || loadState is LoadState.Buffering
+
+    // ---- Página del video: datos de la canción y más música (se desvanece al achicar) ----
+    if (!isMini) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = 1f - p }
+                .background(Colores.Fondo)
+                // El feed de abajo no recibe toques mientras la página está encima.
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+        )
+        LazyColumn(
+            state = watchListState,
+            contentPadding = PaddingValues(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = layout.bigHeight)
+                .graphicsLayer {
+                    alpha = 1f - p
+                    translationY = p * travelPx
+                },
+        ) {
+            item(key = "detalles") { WatchDetails(item) }
+            items(count = moreMusic.size, key = { moreMusic[it].key }) { position ->
+                val entry = moreMusic[position]
+                VideoCard(entry = entry, sounding = entry.item.id == item.id, onSelect = { onSelect(entry) })
+            }
+        }
+    }
+
+    // ---- El video (grande o mini) ----
+    val corner = EsquinaMini * p
+    Box(
+        Modifier
+            .offset(x = lerp(0.dp, layout.miniX, p), y = lerp(0.dp, layout.miniY, p))
+            .size(
+                width = lerp(layout.width, layout.miniWidth, p),
+                height = lerp(layout.bigHeight, layout.miniHeight, p),
+            )
+            .shadow(8.dp * p, RoundedCornerShape(corner))
+            .clip(RoundedCornerShape(corner))
+            .background(Color.Black)
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStarted = { controlsVisible = false },
+                onDragStopped = { velocity -> onDragStopped(velocity) },
+            )
+            .safeClickable({
+                if (isMini) onExpand()
+                else {
+                    controlsVisible = !controlsVisible
+                    interactions++
+                }
+            })
+            .semantics { contentDescription = if (isMini) "Abrir el video: ${item.title}" else item.title },
+        contentAlignment = Alignment.Center,
+    ) {
+        PlayerSurface(item, hasVideo, player, Modifier.fillMaxSize())
+
+        if (isBig) {
+            LoadingOverlay(loadState)
+            AnimatedVisibility(
+                visible = controlsVisible || (!isPlaying && !loading),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                BigVideoControls(
+                    isPlaying = isPlaying,
+                    onMinimize = onMinimize,
+                    onPrevious = act(onPrevious),
+                    onTogglePlay = act(onTogglePlay),
+                    onNext = act(onNext),
+                    repeatOne = repeatOne,
+                    onToggleRepeat = act(onToggleRepeat),
+                    onFullscreen = act(onFullscreen),
+                )
+            }
+        }
+
+        if (isMini) {
+            if (loading) {
+                CircularProgressIndicator(
+                    color = Colores.Rojo,
+                    strokeWidth = 4.dp,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp).size(32.dp),
+                )
+            }
+            // Como en YouTube: reproducir/pausa y cerrar, a la derecha. El resto del video
+            // (o arrastrarlo hacia arriba) abre la página del video.
+            Row(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton(
+                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (isPlaying) "Pausa" else "Reproducir",
+                    Colores.Rojo, Dimens.TocableMinimo, onTogglePlay,
+                )
+                RoundButton(Icons.Filled.Close, "Cerrar", Color.Black.copy(alpha = 0.55f), Dimens.TocableMinimo, onClose)
+            }
+        }
+
+        ProgressLine(player, if (isMini) 2.dp else 3.dp, Modifier.align(Alignment.BottomStart))
+    }
+}
+
+/** Controles sobre el video grande: ⌄ achicar, anterior / ▶ / siguiente, repetir y pantalla completa. */
+@Composable
+private fun BigVideoControls(
+    isPlaying: Boolean,
+    onMinimize: () -> Unit,
+    onPrevious: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    repeatOne: Boolean,
+    onToggleRepeat: () -> Unit,
+    onFullscreen: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
+        // Achicar a mini reproductor (lo mismo que arrastrar hacia abajo), como la ⌄ de YouTube.
+        RoundButton(
+            icon = Icons.Filled.KeyboardArrowDown,
+            description = "Achicar el video",
+            background = Color.Black.copy(alpha = 0.55f),
+            size = Dimens.TocableMinimo,
+            onClick = onMinimize,
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+        )
+        Row(
+            Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RoundButton(Icons.Filled.SkipPrevious, "Anterior", Color.Black.copy(alpha = 0.55f), Dimens.TocableMinimo, onPrevious)
+            RoundButton(
+                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (isPlaying) "Pausa" else "Reproducir",
+                Colores.Rojo, Dimens.BotonPrincipal, onTogglePlay,
+            )
+            RoundButton(Icons.Filled.SkipNext, "Siguiente", Color.Black.copy(alpha = 0.55f), Dimens.TocableMinimo, onNext)
+        }
+        RepeatButton(
+            on = repeatOne,
+            onToggle = onToggleRepeat,
+            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+        )
+        RoundButton(
+            icon = Icons.Filled.Fullscreen,
+            description = "Pantalla completa",
+            background = Color.Black.copy(alpha = 0.55f),
+            size = Dimens.TocableMinimo,
+            onClick = onFullscreen,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+        )
+    }
+}
+
+/** Debajo del video grande: título, avatar y @canal de la canción que suena. */
+@Composable
+private fun WatchDetails(item: PlayableItem) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Colores.Fondo)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = item.title,
+            color = Colores.Texto,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(item.artists)
+            Column(Modifier.weight(1f)) {
+                val handle = channelHandle(item.artists)
+                if (handle.isNotEmpty()) {
+                    Text(
+                        text = handle,
+                        color = Colores.Texto,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                MetaLine(Icons.Filled.GraphicEq, "Sonando", Colores.Rojo, Colores.Texto)
+            }
+        }
+    }
 }
 
 /** Feed de tarjetas (una columna en teléfono vertical; varias en pantallas anchas). */
@@ -351,21 +621,8 @@ private fun FeedGrid(
     gridState: LazyGridState,
     showLoading: Boolean,
     bottomExtra: Dp,
-    current: PlayableItem?,
-    playingKey: String?,
-    /** La tarjeta que reproduce está a la vista y tiene el video (no el mini reproductor). */
-    videoActive: Boolean,
-    isPlaying: Boolean,
-    loadState: LoadState,
-    hasVideo: Boolean,
-    player: Player,
+    currentId: String?,
     onSelect: (FeedEntry) -> Unit,
-    onTogglePlay: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
-    onFullscreen: () -> Unit,
-    repeatOne: Boolean,
-    onToggleRepeat: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val horizontal = if (maxWidth < AnchoTarjetasBordeABorde) 0.dp else Dimens.Separacion
@@ -384,23 +641,7 @@ private fun FeedGrid(
         ) {
             items(count = feed.size, key = { feed[it].key }) { position ->
                 val entry = feed[position]
-                VideoCard(
-                    entry = entry,
-                    current = current,
-                    inline = current != null && entry.key == playingKey && entry.item.id == current.id,
-                    videoActive = videoActive,
-                    isPlaying = isPlaying,
-                    loadState = loadState,
-                    hasVideo = hasVideo,
-                    player = player,
-                    onSelect = { onSelect(entry) },
-                    onTogglePlay = onTogglePlay,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onFullscreen = onFullscreen,
-                    repeatOne = repeatOne,
-                    onToggleRepeat = onToggleRepeat,
-                )
+                VideoCard(entry = entry, sounding = entry.item.id == currentId, onSelect = { onSelect(entry) })
             }
             if (showLoading) {
                 item(key = "buscando", span = { GridItemSpan(maxLineSpan) }) {
@@ -454,7 +695,7 @@ private fun TopBar(
             Spacer(Modifier.width(Dimens.Separacion))
             CaregiverLogo(onOpenCaregiver)
             Spacer(Modifier.width(8.dp))
-            // Marca al estilo de YouTube: texto en negrita con letras algo juntas.
+            // Marca: texto en negrita con letras algo juntas.
             Text(
                 text = "Música",
                 color = Colores.Texto,
@@ -567,36 +808,14 @@ private fun EmptyState() {
 }
 
 /**
- * Tarjeta del feed. Con [inline] el video se reproduce dentro de la miniatura. Tocar una
- * tarjeta que no reproduce la empieza; tocar la que ya reproduce solo muestra sus controles
- * (no reinicia la canción). Los botones del video consumen su toque, así que no activan
- * también el de la tarjeta.
+ * Tarjeta del feed: miniatura 16:9 y, debajo, avatar, título, @canal e insignia. Tocarla
+ * abre la página del video (si ya sonaba, no reinicia la canción).
  */
 @Composable
-private fun VideoCard(
-    entry: FeedEntry,
-    current: PlayableItem?,
-    inline: Boolean,
-    videoActive: Boolean,
-    isPlaying: Boolean,
-    loadState: LoadState,
-    hasVideo: Boolean,
-    player: Player,
-    onSelect: () -> Unit,
-    onTogglePlay: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
-    onFullscreen: () -> Unit,
-    repeatOne: Boolean,
-    onToggleRepeat: () -> Unit,
-) {
+private fun VideoCard(entry: FeedEntry, sounding: Boolean, onSelect: () -> Unit) {
     val item = entry.item
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "escalaTarjeta")
-    // Cada toque sobre la información de la tarjeta que reproduce vuelve a mostrar sus controles.
-    var controlsRequests by remember { mutableIntStateOf(0) }
-    val onCardClick: () -> Unit = { if (inline) controlsRequests++ else onSelect() }
-    val sounding = current != null && item.id == current.id
 
     Column(
         Modifier
@@ -604,110 +823,86 @@ private fun VideoCard(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(FormaTarjeta)
             .background(Colores.Tarjeta)
+            .safeClickable(onSelect, onPressedChange = { pressed = it })
+            .semantics { contentDescription = item.title }
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(if (inline) Color.Black else Colores.Superficie),
+                .background(Colores.Superficie),
             contentAlignment = Alignment.Center,
         ) {
-            if (inline && current != null) {
-                InlinePlayer(
-                    item = current,
-                    isPlaying = isPlaying,
-                    loadState = loadState,
-                    hasVideo = hasVideo,
-                    player = player,
-                    onTogglePlay = onTogglePlay,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onFullscreen = onFullscreen,
-                    repeatOne = repeatOne,
-                    onToggleRepeat = onToggleRepeat,
-                    controlsRequests = controlsRequests,
-                    videoActive = videoActive,
+            val thumbnail = item.thumbnailModel
+            if (thumbnail != null) {
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .safeClickable(onCardClick, onPressedChange = { pressed = it })
-                        .semantics { contentDescription = item.title },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val thumbnail = item.thumbnailModel
-                    if (thumbnail != null) {
-                        AsyncImage(
-                            model = thumbnail,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(Icons.Filled.MusicNote, null, tint = Colores.Gris, modifier = Modifier.size(64.dp))
-                    }
-                    if (sounding) {
-                        // Otra copia de la canción que suena: el video está en otra tarjeta.
-                        Icon(
-                            Icons.Filled.GraphicEq, null, tint = Colores.Foco,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .size(Dimens.IconoMinimo)
-                                .background(Color.Black.copy(alpha = 0.6f), CircleShape)
-                                .padding(4.dp),
-                        )
-                    }
-                    item.durationText?.let {
-                        Text(
-                            text = it,
-                            color = Colores.Blanco,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
+                Icon(Icons.Filled.MusicNote, null, tint = Colores.Gris, modifier = Modifier.size(64.dp))
+            }
+            if (sounding) {
+                Icon(
+                    Icons.Filled.GraphicEq, null, tint = Colores.Foco,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(Dimens.IconoMinimo)
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                        .padding(4.dp),
+                )
+            }
+            item.durationText?.let {
+                Text(
+                    text = it,
+                    color = Colores.Blanco,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
         }
-        CardInfo(
-            entry = entry,
-            sounding = sounding,
-            modifier = Modifier
-                .fillMaxWidth()
-                .safeClickable(onCardClick, onPressedChange = { pressed = it }),
+        CardInfo(entry = entry, sounding = sounding)
+    }
+}
+
+/** Círculo con la inicial del artista (color estable por artista). */
+@Composable
+private fun Avatar(artists: String) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .background(Color(AvatarColors[avatarColorIndex(artists, AvatarColors.size)]), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = avatarInitial(artists),
+            color = Colores.Blanco,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
         )
     }
 }
 
 /** Avatar del canal + título + "@canal" + insignia de origen, como bajo cada video de YouTube. */
 @Composable
-private fun CardInfo(entry: FeedEntry, sounding: Boolean, modifier: Modifier = Modifier) {
+private fun CardInfo(entry: FeedEntry, sounding: Boolean) {
     val item = entry.item
     val handle = channelHandle(item.artists)
     Row(
-        modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .background(Color(AvatarColors[avatarColorIndex(item.artists, AvatarColors.size)]), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = avatarInitial(item.artists),
-                color = Colores.Blanco,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        Avatar(item.artists)
         Column(Modifier.weight(1f)) {
             Text(
                 text = item.title,
@@ -755,110 +950,6 @@ private fun MetaLine(icon: ImageVector, text: String, color: Color, textColor: C
 }
 
 /**
- * Video dentro de la miniatura de la tarjeta. Mismas reglas que [FullscreenPlayer]: el primer
- * toque solo muestra los controles, se ocultan solos a los 4 s mientras suena y, en pausa,
- * permanecen visibles (el play siempre está al alcance). La barra roja de abajo siempre se ve.
- */
-@Composable
-private fun InlinePlayer(
-    item: PlayableItem,
-    isPlaying: Boolean,
-    loadState: LoadState,
-    hasVideo: Boolean,
-    player: Player,
-    onTogglePlay: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
-    onFullscreen: () -> Unit,
-    repeatOne: Boolean,
-    onToggleRepeat: () -> Unit,
-    /** Sube cada vez que se toca la información de la tarjeta: vuelve a mostrar los controles. */
-    controlsRequests: Int,
-    /** La tarjeta está a la vista (si no, el video lo tiene el mini reproductor). */
-    videoActive: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    var controlsVisible by remember { mutableStateOf(false) }
-    // Cada interacción reinicia la cuenta para ocultar los controles.
-    var interactions by remember { mutableIntStateOf(0) }
-    val initialRequests = remember { controlsRequests }
-    LaunchedEffect(controlsRequests) {
-        if (controlsRequests != initialRequests) {
-            controlsVisible = true
-            interactions++
-        }
-    }
-    LaunchedEffect(controlsVisible, interactions, isPlaying) {
-        if (controlsVisible && isPlaying) {
-            delay(INLINE_CONTROLS_VISIBLE_MS)
-            controlsVisible = false
-        }
-    }
-    fun act(block: () -> Unit): () -> Unit = {
-        block()
-        interactions += 1
-    }
-    // En pausa los controles no se ocultan. Mientras carga se deja ver el progreso de carga.
-    val loading = loadState is LoadState.Searching || loadState is LoadState.Buffering
-    val shown = controlsVisible || (!isPlaying && !loading)
-
-    Box(
-        modifier
-            .background(Color.Black)
-            .safeClickable({
-                controlsVisible = !controlsVisible
-                interactions++
-            }),
-        contentAlignment = Alignment.Center,
-    ) {
-        PlayerSurface(item, hasVideo, player, Modifier.fillMaxSize(), active = videoActive)
-        LoadingOverlay(loadState)
-
-        AnimatedVisibility(
-            visible = shown,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
-                // La fila central sube un poco para no tocar el botón de pantalla completa
-                // en una miniatura de 360 x 202 dp.
-                Row(
-                    Modifier
-                        .align(Alignment.Center)
-                        .offset(y = (-24).dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.Separacion),
-                ) {
-                    RoundButton(Icons.Filled.SkipPrevious, "Anterior", Color.Black.copy(alpha = 0.55f), Dimens.TocableMinimo, act(onPrevious))
-                    RoundButton(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (isPlaying) "Pausa" else "Reproducir",
-                        Colores.Rojo, Dimens.BotonPrincipal, act(onTogglePlay),
-                    )
-                    RoundButton(Icons.Filled.SkipNext, "Siguiente", Color.Black.copy(alpha = 0.55f), Dimens.TocableMinimo, act(onNext))
-                }
-                RepeatButton(
-                    on = repeatOne,
-                    onToggle = act(onToggleRepeat),
-                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
-                )
-                RoundButton(
-                    icon = Icons.Filled.Fullscreen,
-                    description = "Pantalla completa",
-                    background = Color.Black.copy(alpha = 0.55f),
-                    size = Dimens.TocableMinimo,
-                    onClick = act(onFullscreen),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
-                )
-            }
-        }
-
-        ProgressLine(player, 3.dp, Modifier.align(Alignment.BottomStart))
-    }
-}
-
-/**
  * Línea roja de avance (pista gris translúcida). Lee la posición del reproductor cada ~500 ms
  * y la dibuja sin recomponer.
  */
@@ -882,83 +973,6 @@ private fun ProgressLine(player: Player, height: Dp, modifier: Modifier = Modifi
     )
 }
 
-/**
- * Mini reproductor (como el de YouTube): aparece abajo cuando la tarjeta que reproduce no se
- * ve. El video sigue aquí. Tocar el video o el texto lleva de vuelta a la tarjeta.
- */
-@Composable
-private fun MiniPlayer(
-    item: PlayableItem,
-    hasVideo: Boolean,
-    isPlaying: Boolean,
-    player: Player,
-    onTogglePlay: () -> Unit,
-    onNext: () -> Unit,
-    onOpen: () -> Unit,
-    /** Falso durante la animación de salida: la tarjeta ya recuperó el video. */
-    videoActive: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .shadow(8.dp)
-            .background(Colores.Tarjeta)
-    ) {
-        ProgressLine(player, 2.dp)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(AltoMiniReproductor),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .safeClickable(onOpen)
-                    .semantics { contentDescription = item.title },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .aspectRatio(16f / 9f)
-                        .background(Color.Black),
-                ) {
-                    PlayerSurface(item, hasVideo, player, Modifier.fillMaxSize(), active = videoActive)
-                }
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                    Text(
-                        text = item.title,
-                        color = Colores.Texto,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (item.artists.isNotBlank()) {
-                        Text(
-                            text = item.artists,
-                            color = Colores.Gris,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            RoundButton(
-                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (isPlaying) "Pausa" else "Reproducir",
-                Colores.Rojo, Dimens.TocableMinimo, onTogglePlay,
-            )
-            Spacer(Modifier.width(Dimens.Separacion))
-            RoundButton(Icons.Filled.SkipNext, "Siguiente", Colores.Superficie, Dimens.TocableMinimo, onNext, tint = Colores.Texto)
-            Spacer(Modifier.width(8.dp))
-        }
-    }
-}
-
 /** Video (si la canción lo tiene) o la miniatura grande (solo audio). */
 @Composable
 internal fun PlayerSurface(
@@ -966,26 +980,17 @@ internal fun PlayerSurface(
     hasVideo: Boolean,
     player: Player,
     modifier: Modifier,
-    /**
-     * Si esta superficie debe mostrar el video. El reproductor tiene UNA sola salida de video:
-     * la tarjeta y el mini reproductor nunca están activos a la vez, y la inactiva suelta el
-     * reproductor. Así, aunque la tarjeta siga compuesta fuera de la pantalla, no se queda con
-     * una superficie vieja (se vería negro con el audio sonando).
-     */
-    active: Boolean = true,
 ) {
     if (hasVideo) {
         AndroidView(
             factory = { ctx ->
-                // TextureView (ver el layout): se recorta y se desplaza bien dentro de la lista.
+                // TextureView (ver el layout): se recorta con esquinas redondeadas y cambia de
+                // tamaño suavemente al pasar de video grande a mini reproductor.
                 LayoutInflater.from(ctx).inflate(R.layout.player_texture_view, null, false) as PlayerView
             },
-            update = {
-                val wanted = if (active) player else null
-                if (it.player !== wanted) it.player = wanted
-            },
-            // Media3 solo limpia la superficie si es la actual: pasar el video de la tarjeta
-            // al mini reproductor (o a pantalla completa) es seguro.
+            update = { if (it.player !== player) it.player = player },
+            // Media3 solo limpia la superficie si es la actual: pasar el video a pantalla
+            // completa (otra superficie) es seguro.
             onRelease = { it.player = null },
             modifier = modifier,
         )
@@ -1018,7 +1023,7 @@ internal fun RoundButton(
     icon: ImageVector,
     description: String,
     background: Color,
-    size: androidx.compose.ui.unit.Dp,
+    size: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = Colores.Blanco,

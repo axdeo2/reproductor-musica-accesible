@@ -107,37 +107,18 @@ class Feed(sections: List<FeedSection>, endless: Boolean) {
     fun firstIndexOfId(id: String): Int = idToIndex[id] ?: -1
 }
 
-/** Cuántas posiciones a cada lado se busca otra copia de la canción que suena. */
-private const val SEARCH_WINDOW = 50
+/** Velocidad (px/s) a partir de la cual un arrastre corto decide igual, como un "lanzamiento". */
+const val FLING_VELOCITY = 1_000f
 
 /**
- * Decide QUÉ tarjeta muestra el video (la misma canción puede aparecer varias veces).
- * Devuelve null si la canción no está en el feed (solo el mini reproductor la muestra).
+ * Al soltar el video que se arrastra: true = queda como mini reproductor, false = vuelve a
+ * la página del video. [progress] va de 0 (página abierta) a 1 (mini); [velocityY] es
+ * positiva hacia abajo. Un lanzamiento rápido manda; si no, gana la mitad más cercana.
  */
-fun resolvePlayingKey(
-    feed: Feed,
-    currentId: String?,
-    previousKey: String?,
-    visibleIndices: List<Int>,
-): String? {
-    if (currentId == null) return null
-    val previousIndex = feed.indexOfKey(previousKey)
-    if (previousIndex >= 0) {
-        if (feed[previousIndex].item.id == currentId) return previousKey
-        // El auto-avance baja por el feed (siguiente) o sube (anterior): la copia más cercana,
-        // prefiriendo hacia adelante.
-        for (distance in 1..SEARCH_WINDOW) {
-            val forward = previousIndex + distance
-            if (forward < feed.size && feed[forward].item.id == currentId) return feed[forward].key
-            val backward = previousIndex - distance
-            if (backward >= 0 && feed[backward].item.id == currentId) return feed[backward].key
-        }
-    }
-    for (index in visibleIndices) {
-        if (index in 0 until feed.size && feed[index].item.id == currentId) return feed[index].key
-    }
-    val first = feed.firstIndexOfId(currentId)
-    return if (first >= 0) feed[first].key else null
+fun settlesToMini(progress: Float, velocityY: Float): Boolean = when {
+    velocityY > FLING_VELOCITY -> true
+    velocityY < -FLING_VELOCITY -> false
+    else -> progress >= 0.5f
 }
 
 /** Letra del avatar: primera letra o dígito en mayúscula, o "♪" si no hay. */

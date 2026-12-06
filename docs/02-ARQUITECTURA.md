@@ -54,7 +54,7 @@ app/src/main/java/.../mimusica/
 │   ├── theme/                   # Colores, formas, tamaños mínimos (ver doc de diseño)
 │   ├── components/              # BigIconButton, VideoThumbnailCard, SafeTapModifier...
 │   ├── home/HomeScreen.kt       # Feed de tarjetas estilo YouTube móvil (ver § 10)
-│   ├── home/FeedModel.kt        # Lógica pura del feed: tarjeta que suena, scroll, insignias (con pruebas unitarias)
+│   ├── home/FeedModel.kt        # Lógica pura del feed: claves, cola infinita, insignias, soltar el video (con pruebas)
 │   ├── watch/FullscreenPlayer.kt# Horizontal inmersivo
 │   └── caregiver/               # Puerta oculta, PIN, ajustes
 │
@@ -106,7 +106,7 @@ su tarjeta del feed.
 
 | Pantalla | Contenido |
 |---|---|
-| **Inicio** | Barra superior estilo YouTube: logo + "Música" (mantener 5 s el logo abre la zona del cuidador), ícono de sin internet (cuando lo hay) y una **lupa** que abre el buscador. Fondo `feed` (gris claro) con tarjetas blancas: miniatura 16:9 a todo el ancho, avatar con la inicial del artista, título en 2 líneas, "@artista" e insignia de origen. Sin encabezados de sección. Al tocar una miniatura, el video se reproduce dentro de ella, con controles al primer toque. Si la tarjeta que suena no está en pantalla, un **mini reproductor** queda abajo (ver § 10). |
+| **Inicio** | Barra superior estilo YouTube: logo + "Música" (mantener 5 s el logo abre la zona del cuidador), ícono de sin internet (cuando lo hay) y una **lupa** que abre el buscador. Fondo `feed` (gris claro) con tarjetas blancas: miniatura 16:9 a todo el ancho, avatar con la inicial del artista, título en 2 líneas, "@artista" e insignia de origen. Sin encabezados de sección. Al tocar una tarjeta se abre la **página del video** (video grande + más música); arrastrar el video hacia abajo lo achica a un **mini reproductor** flotante (ver § 10). |
 | **Buscador** | Se abre con la lupa de Inicio. Flecha atrás para cerrarlo. Resultados locales y de YouTube (§ 9). |
 | **Pantalla completa** | Video a toda la pantalla, barras del sistema ocultas (modo inmersivo). Un toque muestra los controles grandes 4 s y se ocultan solos. Botón para salir de pantalla completa. Es el mismo reproductor: el video pasa de la tarjeta a pantalla completa sin cortarse. |
 | **Cuidador** | Elegir carpeta, volumen máximo, orden, incluir subcarpetas, activar/desactivar kiosco, cambiar PIN, salir de la app. |
@@ -166,18 +166,22 @@ video entra a pantalla completa; girar a vertical sale.
   20 resultados, miniaturas en paralelo guardadas en `cacheDir/busqueda` (máx. 300).
   Probado en PC: 20 resultados en ~1,5 s.
 
-## 10. Feed de Inicio (rediseño en curso)
+## 10. Inicio: feed, página del video y mini reproductor
 
-Inicio pasa de "video fijo + fila de controles + lista" a un **feed de tarjetas** al estilo de la
-página principal de YouTube móvil. Diseño visual en [03-ACCESIBILIDAD-Y-DISENO.md](03-ACCESIBILIDAD-Y-DISENO.md).
+Inicio sigue el recorrido de YouTube móvil: **feed de tarjetas → página del video → mini
+reproductor**. Diseño visual en [03-ACCESIBILIDAD-Y-DISENO.md](03-ACCESIBILIDAD-Y-DISENO.md).
 
-- **Un solo reproductor** (`AppContainer.player`). El video pasa entre la tarjeta, el mini
-  reproductor y la pantalla completa; no hay un reproductor por pantalla.
+- **Un solo reproductor** (`AppContainer.player`) y **una sola superficie de video** en Inicio:
+  la misma vista pasa de video grande (página del video) a mini reproductor cambiando de tamaño
+  y de lugar, así el video no se corta. La pantalla completa usa su propia superficie.
 - **Vista del video:** `PlayerView` con **TextureView** (`res/layout/player_texture_view.xml`),
-  para poder recortarlo y desplazarlo dentro de la lista. El video se dibuja sobre la tarjeta que suena.
-- **Lógica pura** en `ui/home/FeedModel.kt`, sin Compose ni Media3: qué tarjeta suena, cuál debe
-  quedar a la vista al cambiar de canción, cuándo mostrar el mini reproductor, y qué insignia
-  lleva cada tarjeta (En el celular / Para ti / En YouTube / Sonando). Tiene **pruebas unitarias**.
-- **Desplazamiento automático:** al terminar una canción o pulsar siguiente/anterior, si la niña
-  estaba mirando el video, la lista se mueve para mantener la tarjeta nueva a la vista.
+  para recortarlo con esquinas redondeadas y cambiarlo de tamaño suavemente.
+- **Estado del reproductor:** un valor de 0 (página del video) a 1 (mini reproductor) que se
+  anima o se arrastra con el dedo. Al soltar, `settlesToMini` (en `FeedModel.kt`) decide adónde va:
+  un movimiento rápido manda; si no, gana la mitad más cercana.
+- **Lógica pura** en `ui/home/FeedModel.kt`, sin Compose ni Media3: claves únicas del feed, cola
+  infinita perezosa, avatar, @canal, progreso y la regla de soltar. Tiene **pruebas unitarias**.
+- **Ojo con las expresiones regulares:** las pruebas corren en la JVM de la PC, pero en Android
+  el motor es ICU. El indicador `(?U)` funciona en la PC y cierra la app en Android (v0.7.0);
+  para espacios Unicode se usa `[\s\p{Z}]`.
 - **Sin acciones que no hagan nada:** no hay me gusta, comentar, guardar ni menú ⋯ (regla "Pocos elementos").
