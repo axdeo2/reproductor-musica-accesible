@@ -49,8 +49,8 @@ android {
         applicationId = "app.mimusica"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.7.1"
+        versionCode = 20
+        versionName = "0.7.2"
     }
 
     signingConfigs {

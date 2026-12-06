@@ -173,8 +173,14 @@ fun avatarColorIndex(artists: String, paletteSize: Int): Int {
     return Math.floorMod(artists.trim().lowercase().hashCode(), paletteSize)
 }
 
-private val ArtistSeparator = Regex("(?U),|&|\\s+y\\s|\\s+x\\s|\\s+feat|\\s+ft\\.|\\s+con\\s", RegexOption.IGNORE_CASE)
-private val Spaces = Regex("(?U)\\s+")
+/*
+ * Espacio en blanco, incluidos los Unicode (NBSP, U+2003...). NO usar el indicador (?U):
+ * Java en la PC lo acepta (las pruebas pasan), pero el motor ICU de Android no, y la app se
+ * cierra al abrir (v0.7.0). [\s\p{Z}] funciona igual en los dos.
+ */
+private const val WS = "[\\s\\p{Z}]"
+private val ArtistSeparator = Regex(",|&|$WS+y$WS|$WS+x$WS|$WS+feat|$WS+ft\\.|$WS+con$WS", RegexOption.IGNORE_CASE)
+private val Spaces = Regex("$WS+")
 
 /** "@canal" a partir del primer artista, sin espacios; "" si no hay artista. */
 fun channelHandle(artists: String): String {
