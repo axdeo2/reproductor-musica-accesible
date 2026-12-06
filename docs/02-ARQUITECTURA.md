@@ -19,7 +19,7 @@
 |---|---|---|
 | Lenguaje | **Kotlin** | Estándar de Android |
 | UI | **Jetpack Compose + Material 3** (tema oscuro propio estilo YouTube) | UI declarativa, fácil de hacer botones grandes y adaptar a rotación |
-| Reproducción | **AndroidX Media3 – ExoPlayer** + `PlayerView` con **TextureView** (`res/layout/player_texture_view.xml`, vía `AndroidView`) | Reproduce archivos locales, maneja rotación sin cortar, controla volumen y lista. TextureView permite recortar el video y desplazarlo dentro de la lista (§ 10) |
+| Reproducción | **AndroidX Media3 – ExoPlayer** + `PlayerView` (vía `AndroidView`) | Reproduce archivos locales, maneja rotación sin cortar, controla volumen y lista |
 | Sesión multimedia | **Media3 `MediaSessionService`** | El audio sigue si se apaga la pantalla; botones de auriculares funcionan |
 | Miniaturas | **Coil 3 + `coil-video`** (`VideoFrameDecoder`) con caché en disco | Genera la imagen de cada video sin código propio |
 | Acceso a la carpeta | **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) con permiso persistente | El cuidador elige *una* carpeta; no se necesita permiso de "todos los archivos" |
@@ -53,8 +53,8 @@ app/src/main/java/.../mimusica/
 ├── ui/
 │   ├── theme/                   # Colores, formas, tamaños mínimos (ver doc de diseño)
 │   ├── components/              # BigIconButton, VideoThumbnailCard, SafeTapModifier...
-│   ├── home/HomeScreen.kt       # Feed de tarjetas estilo YouTube móvil (ver § 10)
-│   ├── home/FeedModel.kt        # Lógica pura del feed: tarjeta que suena, scroll, insignias (con pruebas unitarias)
+│   ├── home/HomeScreen.kt       # Feed de miniaturas
+│   ├── watch/WatchScreen.kt     # Vertical: reproductor + "A continuación"
 │   ├── watch/FullscreenPlayer.kt# Horizontal inmersivo
 │   └── caregiver/               # Puerta oculta, PIN, ajustes
 │
@@ -77,7 +77,7 @@ pero no se justifica en la v1.
                                                                          ▼
                                                      PlaybackService (ExoPlayer + MediaSession)
                                                                          │
-                                         SimplePlayer (StateFlow) ──► MainActivity ──► HomeScreen (feed) / Fullscreen
+                                         Player.Listener ──► WatchViewModel ──► WatchScreen / Fullscreen
 ```
 
 - **Escaneo:** `DocumentFile.fromTreeUri(...)` recorre la carpeta (y opcionalmente subcarpetas),
@@ -86,37 +86,40 @@ pero no se justifica en la v1.
   segunda apertura sea instantánea; luego se re-escanea en segundo plano y se actualiza.
 - **Cola de reproducción:** al tocar un video se carga **toda la lista** en ExoPlayer
   (`setMediaItems(lista, índiceTocado)`) con `repeatMode = REPEAT_MODE_ALL`. Así "siguiente"
-  y "anterior" son nativos y la lista del feed de Inicio es la misma cola.
+  y "anterior" son nativos y la lista "A continuación" es la misma cola.
 - **Errores:** `onPlayerError` → `seekToNextMediaItem()` y se marca el video como dañado
   (no se vuelve a mostrar hasta el próximo escaneo).
 
 ## 5. Pantallas y navegación
 
-Solo hay **un destino** para la niña, **Inicio** (el feed), más la pantalla completa y la zona del
-cuidador. No hay menú lateral ni pestañas. El video no cambia de pantalla: se reproduce dentro de
-su tarjeta del feed.
+Solo hay **dos destinos** para la niña (más la zona del cuidador). No hay menú lateral ni pestañas.
 
 ```
-  abrir ─► ┌──────────────────────────────┐ ── ⛶ o girar ──► ┌───────────────────┐
-           │  INICIO (feed)               │                  │ PANTALLA COMPLETA │
-           │  el video se reproduce aquí  │ ◄── atrás o girar ─└───────────────────┘
-           └──────────────────────────────┘
-  mantener 5 s el logo + PIN ─► CUIDADOR
+          ┌──────────────┐  toca miniatura   ┌───────────────────────┐   girar / botón ⛶   ┌──────────────────┐
+  abrir ─►│    INICIO    │ ────────────────► │  VER VIDEO (vertical) │ ──────────────────► │ PANTALLA COMPLETA │
+          │  (miniaturas)│ ◄──────────────── │ reproductor + lista   │ ◄────────────────── │   (horizontal)    │
+          └──────────────┘   atrás / ⌄       └───────────────────────┘   girar / atrás      └──────────────────┘
+                 │
+     mantener 5 s esquina + PIN
+                 ▼
+          ┌──────────────┐
+          │  CUIDADOR    │
+          └──────────────┘
 ```
 
 | Pantalla | Contenido |
 |---|---|
-| **Inicio** | Barra superior estilo YouTube: logo + "Música" (mantener 5 s el logo abre la zona del cuidador), ícono de sin internet (cuando lo hay) y una **lupa** que abre el buscador. Fondo `feed` (gris claro) con tarjetas blancas: miniatura 16:9 a todo el ancho, avatar con la inicial del artista, título en 2 líneas, "@artista" e insignia de origen. Sin encabezados de sección. Al tocar una miniatura, el video se reproduce dentro de ella, con controles al primer toque. Si la tarjeta que suena no está en pantalla, un **mini reproductor** queda abajo (ver § 10). |
-| **Buscador** | Se abre con la lupa de Inicio. Flecha atrás para cerrarlo. Resultados locales y de YouTube (§ 9). |
-| **Pantalla completa** | Video a toda la pantalla, barras del sistema ocultas (modo inmersivo). Un toque muestra los controles grandes 4 s y se ocultan solos. Botón para salir de pantalla completa. Es el mismo reproductor: el video pasa de la tarjeta a pantalla completa sin cortarse. |
+| **Inicio** | Barra superior roja/negra con solo el ícono de la app (sin buscador). Lista de miniaturas grandes 16:9 con duración en la esquina, como el feed de YouTube. Si hay un video sonando, una **mini-barra** abajo con miniatura + ▶/⏸ (como el reproductor minimizado de YouTube). |
+| **Ver video (vertical)** | Reproductor 16:9 arriba. Debajo, fila de 3 botones grandes: ⏮ anterior · ▶/⏸ · ⏭ siguiente. Debajo, lista "A continuación" con miniaturas grandes. Botón ⌄ para volver a Inicio sin detener la música. |
+| **Pantalla completa** | Video a toda la pantalla, barras del sistema ocultas (modo inmersivo). Un toque muestra los controles grandes 4 s y se ocultan solos. Botón para salir de pantalla completa. |
 | **Cuidador** | Elegir carpeta, volumen máximo, orden, incluir subcarpetas, activar/desactivar kiosco, cambiar PIN, salir de la app. |
 
 **Rotación:** la Activity maneja `configChanges` (`orientation|screenSize|...`) para que el
-`PlayerView` no se recree y el video no se corte al girar. Girar a horizontal mientras suena un
-video entra a pantalla completa; girar a vertical sale.
+`PlayerView` no se recree y el video no se corte al girar. Girar a horizontal en "Ver video" entra
+a pantalla completa; girar a vertical sale.
 
-**Botón Atrás:** Pantalla completa → Inicio. Con el buscador abierto, Atrás lo cierra. En Inicio,
-**Atrás no hace nada** (se intercepta con `BackHandler`), así nunca sale de la app con el botón Atrás.
+**Botón Atrás:** Pantalla completa → Ver video → Inicio. En Inicio, **Atrás no hace nada**
+(se intercepta con `BackHandler`), así nunca sale de la app con el botón Atrás.
 
 ## 6. Permisos del manifiesto
 
@@ -155,9 +158,8 @@ video entra a pantalla completa; girar a vertical sale.
 
 ## 9. Buscador (v0.6.0)
 
-- Se abre con la **lupa** de la barra superior de Inicio (`ui/home/SearchBar.kt`). Busca mientras se
-  escribe; la **flecha atrás** cierra el buscador y el **Atrás del sistema** también lo cierra, sin
-  salir nunca de la app.
+- Buscador compacto en la fila del logo, arriba de Inicio (`ui/home/SearchBar.kt`), para no quitarle altura al video.
+  Busca mientras se escribe; Atrás borra la búsqueda.
 - **Local** (`data/LocalSearchIndex`): normaliza títulos y artistas una sola vez (sin tildes,
   minúsculas); todas las palabras deben aparecer, en cualquier orden; primero los títulos que
   empiezan con lo buscado. Se calcula en `Dispatchers.Default` con 60 ms de agrupación de teclas.
@@ -165,19 +167,3 @@ video entra a pantalla completa; girar a vertical sale.
   encendido. Espera 400 ms sin escribir, cancela búsquedas viejas, caché de 20 búsquedas,
   20 resultados, miniaturas en paralelo guardadas en `cacheDir/busqueda` (máx. 300).
   Probado en PC: 20 resultados en ~1,5 s.
-
-## 10. Feed de Inicio (rediseño en curso)
-
-Inicio pasa de "video fijo + fila de controles + lista" a un **feed de tarjetas** al estilo de la
-página principal de YouTube móvil. Diseño visual en [03-ACCESIBILIDAD-Y-DISENO.md](03-ACCESIBILIDAD-Y-DISENO.md).
-
-- **Un solo reproductor** (`AppContainer.player`). El video pasa entre la tarjeta, el mini
-  reproductor y la pantalla completa; no hay un reproductor por pantalla.
-- **Vista del video:** `PlayerView` con **TextureView** (`res/layout/player_texture_view.xml`),
-  para poder recortarlo y desplazarlo dentro de la lista. El video se dibuja sobre la tarjeta que suena.
-- **Lógica pura** en `ui/home/FeedModel.kt`, sin Compose ni Media3: qué tarjeta suena, cuál debe
-  quedar a la vista al cambiar de canción, cuándo mostrar el mini reproductor, y qué insignia
-  lleva cada tarjeta (En el celular / Para ti / En YouTube / Sonando). Tiene **pruebas unitarias**.
-- **Desplazamiento automático:** al terminar una canción o pulsar siguiente/anterior, si la niña
-  estaba mirando el video, la lista se mueve para mantener la tarjeta nueva a la vista.
-- **Sin acciones que no hagan nada:** no hay me gusta, comentar, guardar ni menú ⋯ (regla "Pocos elementos").

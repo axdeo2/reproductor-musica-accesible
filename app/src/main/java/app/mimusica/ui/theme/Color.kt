@@ -14,12 +14,6 @@ data class Paleta(
     val gris: Color,
     /** Borde del video que está sonando o de la tarjeta presionada. */
     val foco: Color,
-    /** Fondo de página del feed de Inicio (gris claro, como YouTube). */
-    val feed: Color,
-    /** Fondo de cada tarjeta del feed. */
-    val tarjeta: Color,
-    /** Insignia "En el celular". */
-    val verde: Color,
 )
 
 /** Modo claro (por defecto), como YouTube en modo claro. */
@@ -29,9 +23,6 @@ val PaletaClara = Paleta(
     texto = Color(0xFF0F0F0F),
     gris = Color(0xFF606060),
     foco = Color(0xFFE69500),
-    feed = Color(0xFFF2F2F2),
-    tarjeta = Color(0xFFFFFFFF),
-    verde = Color(0xFF117A30), // 5,4:1 sobre blanco (AA)
 )
 
 /** Modo oscuro (opcional, desde la zona del cuidador). */
@@ -41,9 +32,6 @@ val PaletaOscura = Paleta(
     texto = Color(0xFFFFFFFF),
     gris = Color(0xFFAAAAAA),
     foco = Color(0xFFFFD600),
-    feed = Color(0xFF0F0F0F),
-    tarjeta = Color(0xFF212121),
-    verde = Color(0xFF4CC76A),
 )
 
 val LocalPaleta = staticCompositionLocalOf { PaletaClara }
@@ -65,10 +53,4 @@ object Colores {
         @Composable @ReadOnlyComposable get() = LocalPaleta.current.gris
     val Foco: Color
         @Composable @ReadOnlyComposable get() = LocalPaleta.current.foco
-    val Feed: Color
-        @Composable @ReadOnlyComposable get() = LocalPaleta.current.feed
-    val Tarjeta: Color
-        @Composable @ReadOnlyComposable get() = LocalPaleta.current.tarjeta
-    val Verde: Color
-        @Composable @ReadOnlyComposable get() = LocalPaleta.current.verde
 }

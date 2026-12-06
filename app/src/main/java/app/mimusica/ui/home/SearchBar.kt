@@ -21,8 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -37,13 +35,7 @@ import app.mimusica.ui.theme.Dimens
  * Busca mientras se escribe (sin botón "Buscar"). Quien lo usa ([modifier]) decide el ancho.
  */
 @Composable
-fun SearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    /** Si se da, el campo de texto lo usa para recibir el foco (p. ej. al abrir la búsqueda). */
-    focusRequester: FocusRequester? = null,
-) {
+fun SearchBar(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val focus = LocalFocusManager.current
     Row(
         modifier
@@ -74,9 +66,7 @@ fun SearchBar(
                 ),
                 // Los resultados ya se ven mientras se escribe: "Buscar" solo cierra el teclado.
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (query.isNotEmpty()) {
